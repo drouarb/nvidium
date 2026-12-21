@@ -2,12 +2,14 @@ package me.cortex.nvidium.mixin.sodium;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import me.cortex.nvidium.Nvidium;
 import me.cortex.nvidium.NvidiumWorldRenderer;
 import me.cortex.nvidium.mixin.minecraft.FrontendCommandEncoderAccessor;
+import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
 import me.cortex.nvidium.mixin.minecraft.GlCommandEncoderAccessor;
 import me.cortex.nvidium.sodiumCompat.INvidiumWorldRendererGetter;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
@@ -50,7 +52,7 @@ public abstract class MixinSodiumWorldRenderer implements INvidiumWorldRendererG
     }
 
     @Inject(method = "renderLayer", at = @At(value = "HEAD"), cancellable = true)
-    public void renderLayer(ChunkRenderMatrices matrices, TerrainRenderPass pass, double x, double y, double z, FogParameters fogParameters, GpuSampler terrainSampler, RenderPass renderPass, OitStage stage, CallbackInfo ci) {
+    public void renderLayer(ChunkRenderMatrices matrices, TerrainRenderPass pass, double x, double y, double z, FogParameters fogParameters, RenderPass renderPass, OitStage stage, boolean useWaterMask, CallbackInfo ci) {
         if (Nvidium.IS_ENABLED) {
             ci.cancel();
             if (pass == DefaultTerrainRenderPasses.CUTOUT) // Early exit, cutout will be rendered with SOLID
@@ -60,20 +62,22 @@ public abstract class MixinSodiumWorldRenderer implements INvidiumWorldRendererG
             ((GlCommandEncoderAccessor)
                     ((FrontendCommandEncoderAccessor) RenderSystem.getDevice().createCommandEncoder())
                             .nvidium$getBackend())
-                    .nvidium$setLastProgram(null);
+                    .nvidium$lastPipeline(null);
 
-            GlStateManager._disableScissorTest();
-            GlStateManager._enableCull();
-            GlStateManager._enableDepthTest();
-            GlStateManager._depthFunc(GL33C.GL_GEQUAL); // reverse-Z
-            GlStateManager._colorMask(0, 15);
-            GlStateManager._depthMask(true);
+            GlStateManager state = ((GlDevice)((FrontendGpuDeviceAccessor)RenderSystem.getDevice()).nvidium$getBackend()).stateManager();
+
+            state._disableScissorTest();
+            state._enableCull();
+            state._enableDepthTest();
+            state._depthFunc(GL33C.GL_GEQUAL); // reverse-Z
+            state._colorMask(0, 15);
+            state._depthMask(true);
 
             if (pass == DefaultTerrainRenderPasses.SOLID) {
-                GlStateManager._disableBlend(0);
-                this.getRenderer().renderFrame(pass, viewport, fogParameters, matrices, x, y, z, terrainSampler);
+                state._disableBlend(0);
+                this.getRenderer().renderFrame(pass, (FrontendRenderPass) renderPass, viewport, fogParameters, matrices, x, y, z);
             } else if (pass == DefaultTerrainRenderPasses.TRANSLUCENT) {
-                this.getRenderer().renderTranslucent(pass, (FrontendRenderPass) renderPass, terrainSampler, stage);
+                this.getRenderer().renderTranslucent(pass, (FrontendRenderPass) renderPass, stage, useWaterMask);
             }
         }
     }

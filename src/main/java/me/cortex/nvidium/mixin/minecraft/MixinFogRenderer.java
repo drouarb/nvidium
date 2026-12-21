@@ -9,10 +9,9 @@ import org.spongepowered.asm.mixin.injection.*;
 @Mixin(FogRenderer.class)
 public class MixinFogRenderer {
     @ModifyVariable(
-            method = "setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)Lnet/minecraft/client/renderer/fog/FogData;",
+            method = "setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;Z)Lnet/minecraft/client/renderer/fog/FogData;",
             at = @At(value = "STORE"),
-            ordinal = 2
-    )
+            name = "renderDistanceInBlocks")
     private float modifyFogRD(float viewDistance) {
         if (Nvidium.IS_ENABLED && Nvidium.config.region_keep_distance != 32) {
             return Math.max(viewDistance, Nvidium.config.region_keep_distance * 16);
@@ -26,6 +25,6 @@ public class MixinFogRenderer {
             index = 7
     )
     private float clampSkyEnd(float skyEnd) {
-        return Mth.clamp(skyEnd, 2 * 16, 32 * 16);
+        return Math.clamp(skyEnd, 2 * 16, 32 * 16);
     }
 }

@@ -21,15 +21,26 @@ public class GlslPreprocessor {
     private static final Pattern INCLUDE_REGEX = Pattern.compile("#include\\s+<(?<namespace>.*):(?<path>.*)>");
     private static final Pattern ENDIF_PREPROCESS_REGEX = Pattern.compile("\\s*#endif\\s*");
 
+    private static final Pattern LAYOUT_INPUT_ATTACHMENT_REGEX = Pattern.compile("layout\\s*\\(\\s*input_attachment_index\\s*=\\s*\\d+\\s*\\)\\s*uniform\\s+subpassInput");
+    private static final Pattern SUBPASS_LOAD_REGEX = Pattern.compile("subpassLoad\\s*\\(\\s*(\\w+)\\s*\\)");
+
     public GlslPreprocessor(ShaderDefines defines) {
         this.defines = defines;
     }
 
     public String process(Identifier path) {
-        List<String> source = this.processImports(path);
-        this.injectDefines(source, path);
+        List<String> sources = this.processImports(path);
+        this.injectDefines(sources, path);
 
-        return String.join("\n", source);
+        var source = String.join("\n", sources);
+
+        // Another dirty hot patch, since Mojang is using ShaderC, they can use VK layout, but we can't at least not in standard OGL
+        // there is GL_KHR_vulkan_glsl tho, but seems like driver expect a GL_SAMPLER_2D_ARRAY and am lazy and don't want to manage texviews by myself
+        // This should hold up until we switch to VK, (hope so ?), anyway who read this ? x)
+        source = LAYOUT_INPUT_ATTACHMENT_REGEX.matcher(source).replaceAll("uniform sampler2D");
+        source = SUBPASS_LOAD_REGEX.matcher(source).replaceAll("texelFetch($1, ivec2(gl_FragCoord.xy), 0)");
+
+        return source;
     }
 
     private List<String> processImports(Identifier path) {

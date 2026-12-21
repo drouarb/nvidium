@@ -5,6 +5,7 @@ import me.cortex.nvidium.Nvidium;
 import me.cortex.nvidium.config.StatisticsLoggingLevel;
 import me.cortex.nvidium.config.TranslucencySortingLevel;
 import me.cortex.nvidium.util.GlslPreprocessor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 
@@ -49,6 +50,13 @@ public class ShaderLoader {
 
         if (RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()) {
             builder.define("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE");
+        }
+
+        if (Minecraft.getInstance().options.improvedFog().get()) {
+            builder.define("IMPROVED_FOG");
+        }
+        if (Minecraft.getInstance().gameRenderer.useImprovedTransparency()) {
+            builder.define("CLOUDS_IN_FOG");
         }
 
         builder.define("TEXTURE_MAX_SCALE", String.valueOf(NvidiumCompactChunkVertex.TEXTURE_MAX_VALUE));

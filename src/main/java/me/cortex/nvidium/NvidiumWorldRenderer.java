@@ -1,6 +1,5 @@
 package me.cortex.nvidium;
 
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import me.cortex.nvidium.config.TranslucencySortingLevel;
 import me.cortex.nvidium.gl.RenderDevice;
@@ -8,7 +7,6 @@ import me.cortex.nvidium.managers.SectionManager;
 import me.cortex.nvidium.sodiumCompat.NvidiumCompactChunkVertex;
 import me.cortex.nvidium.util.DownloadTaskStream;
 import me.cortex.nvidium.util.UploadingBufferStream;
-import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.BuilderTaskOutput;
@@ -18,15 +16,13 @@ import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
-import net.minecraft.client.Camera;
+import net.minecraft.client.gui.components.debug.DebugFact;
 import net.minecraft.client.renderer.oit.OitStage;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4fc;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import static org.lwjgl.opengl.GL11.glGetInteger;
 import static org.lwjgl.opengl.NVXGPUMemoryInfo.GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX;
@@ -74,8 +70,8 @@ public class NvidiumWorldRenderer {
         renderPipeline.reloadShaders();
     }
 
-    public void renderFrame(TerrainRenderPass pass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices matrices, double x, double y, double z, GpuSampler terrainSampler) {
-        renderPipeline.renderFrame(pass, viewport, fogParameters, matrices, x, y, z, terrainSampler);
+    public void renderFrame(TerrainRenderPass pass, FrontendRenderPass renderPass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices matrices, double x, double y, double z) {
+        renderPipeline.renderFrame(pass, renderPass, viewport, fogParameters, matrices, x, y, z);
 
         while (sectionManager.terrainAreana.getUsedMB() > (max_geometry_memory - 100)) {
             renderPipeline.removeARegion();
@@ -87,8 +83,8 @@ public class NvidiumWorldRenderer {
         }
     }
 
-    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler, OitStage stage) {
-        this.renderPipeline.renderTranslucent(pass, renderPass, terrainSampler, stage);
+    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, OitStage stage, boolean useWaterMask) {
+        this.renderPipeline.renderTranslucent(pass, renderPass, stage, useWaterMask);
     }
 
     public void deleteSection(RenderSection section) {
@@ -105,21 +101,21 @@ public class NvidiumWorldRenderer {
         }
     }
 
-    public void addDebugInfo(ArrayList<String> debugInfo) {
-        debugInfo.add("Using nvidium renderer: "+ Nvidium.MOD_VERSION);
+    public void addDebugInfo(BiConsumer<String, Consumer<DebugFact>> addFact) {
+        addFact.accept("Renderer", fact -> fact.value("Nvidium " + Nvidium.MOD_VERSION));
         /*
         debugInfo.add("Memory limit: " + max_geometry_memory + " mb");
         debugInfo.add("Terrain Memory MB: " +);
         debugInfo.add(String.format("Fragmentation: %.2f", sectionManager.terrainAreana.getFragmentation()*100));
         debugInfo.add("Regions: " + sectionManager.getRegionManager().regionCount() + "/" + sectionManager.getRegionManager().maxRegions());
          */
-        debugInfo.add("Mem" + (Nvidium.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER?"":" (fallback)") + ": " +
+        addFact.accept("Mem", fact -> fact.value((Nvidium.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER?"":" (fallback)") + ": " +
                 (Nvidium.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER?
                         this.sectionManager.terrainAreana.getAllocatedMB() :
                         this.sectionManager.terrainAreana.getUsedMB())
-                + "/"+ this.max_geometry_memory + String.format(", F: %.2f", sectionManager.terrainAreana.getFragmentation()*100));
-        debugInfo.add("Regions: " + sectionManager.getRegionManager().regionCount() + "/" + sectionManager.getRegionManager().maxRegions());
-        this.renderPipeline.addDebugInfo(debugInfo);
+                + "/"+ this.max_geometry_memory + String.format(", F: %.2f", sectionManager.terrainAreana.getFragmentation()*100)));
+        addFact.accept("Regions", fact -> fact.value(sectionManager.getRegionManager().regionCount() + "/" + sectionManager.getRegionManager().maxRegions()));
+        this.renderPipeline.addDebugInfo(addFact);
     }
 
 

@@ -64,6 +64,18 @@ public class Shader extends GlObject {
             return new Shader(program);
         }
 
+        public Shader[] compileFragVariants(String define) {
+            // this is ugly but will hold until vk pipelines
+             Shader off = this.compile();
+             String frag = sources.get(ShaderType.FRAGMENT);
+             frag = new StringBuilder(frag)
+                     .insert(frag.indexOf('\n') + 1, "#define " + define + "\n")
+                     .toString();
+             sources.put(ShaderType.FRAGMENT, frag);
+             Shader on = this.compile();
+            return new Shader[]{off, on};
+        }
+
 
         private static void printProgramLinkLog(int program) {
             String log = GL20C.glGetProgramInfoLog(program);

@@ -4,12 +4,12 @@
   "compatibilityLevel": "JAVA_17",
   "client": [
     "minecraft.FrontendCommandEncoderAccessor",
+    "minecraft.FrontendGpuDeviceAccessor",
     "minecraft.FrontendRenderPassAccessor",
     "minecraft.GlCommandEncoderAccessor",
     "minecraft.MixinCamera",
     "minecraft.MixinFogRenderer",
     "minecraft.MixinGlDevice",
-    "minecraft.TextureAtlasAccessor",
     "sodium.MixinChunkBuilderMeshingTask",
     "sodium.MixinChunkBuildOutput",
     "sodium.MixinChunkJobQueue",

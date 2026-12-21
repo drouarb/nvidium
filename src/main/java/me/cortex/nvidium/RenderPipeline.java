@@ -1,6 +1,5 @@
 package me.cortex.nvidium;
 
-import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import it.unimi.dsi.fastutil.ints.*;
 import me.cortex.nvidium.config.StatisticsLoggingLevel;
@@ -10,7 +9,6 @@ import me.cortex.nvidium.gl.buffers.IDeviceMappedBuffer;
 import me.cortex.nvidium.managers.RegionManager;
 import me.cortex.nvidium.managers.RegionVisibilityTracker;
 import me.cortex.nvidium.managers.SectionManager;
-import me.cortex.nvidium.mixin.minecraft.TextureAtlasAccessor;
 import me.cortex.nvidium.renderers.*;
 import me.cortex.nvidium.util.*;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
@@ -22,8 +20,8 @@ import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.gui.components.debug.DebugFact;
 import net.minecraft.client.renderer.oit.OitStage;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.joml.*;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
@@ -31,6 +29,8 @@ import org.lwjgl.system.MemoryUtil;
 import java.lang.Math;
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import static me.cortex.nvidium.gl.buffers.PersistentSparseAddressableBuffer.alignUp;
 import static org.lwjgl.opengl.ARBDirectStateAccess.*;
@@ -200,7 +200,7 @@ public class RenderPipeline {
     //TODO FIXME: regions that where in frustum but are now out of frustum must have the visibility data cleared
     // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
     //NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
-    public void renderFrame(TerrainRenderPass pass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices crm, double px, double py, double pz, GpuSampler terrainSampler) {
+    public void renderFrame(TerrainRenderPass pass, FrontendRenderPass renderPass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices crm, double px, double py, double pz) {
         if (sectionManager.getRegionManager().regionCount() == 0) return;//Dont render anything if there is nothing to render
 
         final int DEBUG_RENDER_LEVEL = 0;//0: no debug, 1: region debug, 2: section debug
@@ -223,15 +223,11 @@ public class RenderPipeline {
         int screenWidth = Minecraft.getInstance().getWindow().getWidth();
         int screenHeight = Minecraft.getInstance().getWindow().getHeight();
 
-        var textureAtlas = (TextureAtlasAccessor) Minecraft.getInstance()
-                .getTextureManager()
-                .getTexture(TextureAtlas.LOCATION_BLOCKS);
-
         double subTexelPrecision = (1 << GPULimits.getSubTexelPrecisionBits());
         double subTexelOffset = 1.0f / CompactChunkVertex.TEXTURE_MAX_VALUE;
 
-        float subTexelWidth = (float)(subTexelOffset - (((1.0D / textureAtlas.nvidium$getWidth()) / subTexelPrecision)));
-        float subTexelHeight = (float)(subTexelOffset - (((1.0D / textureAtlas.nvidium$getHeight()) / subTexelPrecision)));
+        float subTexelWidth = (float)(subTexelOffset - (((1.0D / pass.getAtlas().getWidth(0)) / subTexelPrecision)));
+        float subTexelHeight = (float)(subTexelOffset - (((1.0D / pass.getAtlas().getHeight(0)) / subTexelPrecision)));
 
         int visibleRegions = 0;
 
@@ -360,9 +356,9 @@ public class RenderPipeline {
             addr += 4;
             MemoryUtil.memPutFloat(addr, subTexelHeight);
             addr += 4;
-            MemoryUtil.memPutFloat(addr, 1.0f / textureAtlas.nvidium$getWidth());
+            MemoryUtil.memPutFloat(addr, 1.0f / pass.getAtlas().getWidth(0));
             addr += 4;
-            MemoryUtil.memPutFloat(addr, 1.0f / textureAtlas.nvidium$getHeight());
+            MemoryUtil.memPutFloat(addr, 1.0f / pass.getAtlas().getHeight(0));
             addr += 4;
             int flags = 0;
             flags |= SodiumClientMod.options().performance.useBlockFaceCulling?1:0;
@@ -409,7 +405,7 @@ public class RenderPipeline {
 
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
-            terrainRasterizer.raster(pass, prevRegionCount, terrainCommandBuffer.getDeviceAddress(), terrainSampler);
+            terrainRasterizer.raster(pass, renderPass, prevRegionCount, terrainCommandBuffer.getDeviceAddress());
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
 
@@ -468,7 +464,7 @@ public class RenderPipeline {
         //Do temporal rasterization
         if (Nvidium.config.enable_temporal_coherence) {
             glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
-            temporalRasterizer.raster(pass, visibleRegions, temporalCommandBuffer.getDeviceAddress(), terrainSampler);
+            temporalRasterizer.raster(pass, renderPass, visibleRegions, temporalCommandBuffer.getDeviceAddress());
         }
 
 
@@ -515,7 +511,7 @@ public class RenderPipeline {
 
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
-    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler, OitStage stage) {
+    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, OitStage stage, boolean useWaterMask) {
         glEnableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
         glEnableClientState(GL_VERTEX_ATTRIB_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
@@ -526,7 +522,7 @@ public class RenderPipeline {
         //Translucency sorting
         {
             glEnable(GL_DEPTH_TEST);
-            translucencyTerrainRasterizer.raster(pass, renderPass, prevRegionCount, translucencyCommandBuffer.getDeviceAddress(), terrainSampler, stage);
+            translucencyTerrainRasterizer.raster(pass, renderPass, prevRegionCount, translucencyCommandBuffer.getDeviceAddress(), stage, useWaterMask);
         }
 
         glDisableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
@@ -584,10 +580,9 @@ public class RenderPipeline {
         }
     }
 
-    public void addDebugInfo(List<String> info) {
+    public void addDebugInfo(BiConsumer<String, Consumer<DebugFact>> addFact) {
         if (Nvidium.config.statistics_level != StatisticsLoggingLevel.NONE) {
             StringBuilder builder = new StringBuilder();
-            builder.append("Statistics: ");
             if (Nvidium.config.statistics_level.ordinal() >=  StatisticsLoggingLevel.FRUSTUM.ordinal()) {
                 builder.append("F: ").append(stats.frustumCount);
             }
@@ -603,18 +598,18 @@ public class RenderPipeline {
             if (Nvidium.config.statistics_level.ordinal() >=  StatisticsLoggingLevel.CULL.ordinal()) {
                 builder.append(", C: ").append(stats.cullCount);
             }
-            info.addAll(List.of(builder.toString().split("\n")));
+            addFact.accept("Statistics", fact -> fact.value(builder.toString()));
         }
-        info.add("Primary Terrain frame time: " +  String.format("%.03f", terrainRasterizer.getTiming().getAverageMs()) + "ms");
-        info.add("Translucent frame time: " +  String.format("%.03f", translucencyTerrainRasterizer.getTiming().getAverageMs()) + "ms");
+        addFact.accept("Primary Terrain frame time", fact -> fact.value(String.format("%.03f", terrainRasterizer.getTiming().getAverageMs()) + "ms"));
+        addFact.accept("Translucent frame time",  fact -> fact.value(String.format("%.03f", translucencyTerrainRasterizer.getTiming().getAverageMs()) + "ms"));
         if (Nvidium.config.enable_temporal_coherence) {
-            info.add("Temporal frame time: " +  String.format("%.03f", temporalRasterizer.getTiming().getAverageMs()) + "ms");
+            addFact.accept("Temporal frame time", fact -> fact.value(String.format("%.03f", temporalRasterizer.getTiming().getAverageMs()) + "ms"));
         }
-        info.add("Region Raster time: " +  String.format("%.03f", regionRasterizer.getTiming().getAverageMs()) + "ms");
-        info.add("Section Raster time: " +  String.format("%.03f", sectionRasterizer.getTiming().getAverageMs()) + "ms");
-        info.add("CmdBufferBuilder time: " +  String.format("%.03f", cmdBufferBuilder.getTiming().getAverageMs()) + "ms");
+        addFact.accept("Region Raster time", fact -> fact.value(String.format("%.03f", regionRasterizer.getTiming().getAverageMs()) + "ms"));
+        addFact.accept("Section Raster time", fact -> fact.value(String.format("%.03f", sectionRasterizer.getTiming().getAverageMs()) + "ms"));
+        addFact.accept("CmdBufferBuilder time", fact -> fact.value(String.format("%.03f", cmdBufferBuilder.getTiming().getAverageMs()) + "ms"));
         if (Nvidium.config.translucency_sorting_level != TranslucencySortingLevel.NONE) {
-            info.add("SectionSorter time: " +  String.format("%.03f", regionSectionSorter.getTiming().getAverageMs()) + "ms");
+            addFact.accept("SectionSorter time", fact -> fact.value(String.format("%.03f", regionSectionSorter.getTiming().getAverageMs()) + "ms"));
         }
     }
 

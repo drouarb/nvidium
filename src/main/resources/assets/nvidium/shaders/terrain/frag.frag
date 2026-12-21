@@ -51,10 +51,38 @@ void computeOutputColour(inout vec3 color) {
 }
 #endif
 
+#ifdef CHECK_WATER_MASK
+uniform sampler2D WaterMaskSampler;
+#endif
+
 #ifdef RENDER_FOG
+
+#ifdef IMPROVED_FOG
+uniform sampler2D SkySampler;
+#endif
+
+#ifdef CLOUDS_IN_FOG
+uniform sampler2D CloudsSampler;
+uniform sampler2D CloudsDepthSampler;
+#endif
+
+#ifdef IMPROVED_FOG
+vec3 sampleBackgroundColor(ivec2 pixelCoords) {
+    vec3 skyColor = texelFetch(SkySampler, pixelCoords, 0).rgb;
+    #ifdef CLOUDS_IN_FOG
+        vec4 cloudColor = texelFetch(CloudsSampler, pixelCoords, 0);
+        float cloudDepth = texelFetch(CloudsDepthSampler, pixelCoords, 0).r;
+        float cloudsBehind = step(cloudDepth, gl_FragCoord.z);
+        return mix(skyColor, cloudColor.rgb / (cloudColor.a > 0.0 ? cloudColor.a : 1.0), cloudColor.a * cloudsBehind);
+    #else
+        return skyColor;
+    #endif
+}
+#endif
+
 //2 ways to do it, either use an interpolation, or screenspace reversal, screenspace reversal is better when many many vertices
 // however interpolation increases ISBE
-void applyFog(inout vec4 fragColor, vec4 fogColor) {
+void applyFog(inout vec4 color) {
 
 #ifdef USE_NV_FRAGMENT_SHADER_BARYCENTRIC
     //Reverse the transformation and compute the original position
@@ -62,7 +90,33 @@ void applyFog(inout vec4 fragColor, vec4 fogColor) {
     vec3 pos = clip.xyz/clip.w;
     vec2 v_FragDistance = getFragDistance(pos);
 #endif
-    fragColor = _linearFog(fragColor, v_FragDistance, fogColor, environmentFog, renderFog, 1.0);
+    //fragColor = _linearFog(fragColor, v_FragDistance, fogColor, environmentFog, renderFog, 1.0);
+
+    float environmentalValue = linear_fog_value(v_FragDistance.y, environmentFog.x, environmentFog.y);
+    float renderDistanceValue = linear_fog_value(v_FragDistance.x, renderFog.x, renderFog.y);
+
+    const float ENVIRONMENTAL_BACKGROUND_BLEND_START = 0.9;
+    float environmentalBackgroundValue = smoothstep(ENVIRONMENTAL_BACKGROUND_BLEND_START, 1.0, environmentalValue);
+
+    float fogValue = max(environmentalValue, renderDistanceValue);
+
+    float backgroundFogValue = max(environmentalBackgroundValue, renderDistanceValue);
+
+    if (backgroundFogValue > 0.0) {
+        #ifdef IMPROVED_FOG
+            vec3 backgroundColor = sampleBackgroundColor(ivec2(gl_FragCoord.xy));
+            vec3 targetColor = mix(fogColour.rgb, backgroundColor, backgroundFogValue);
+        #else
+            vec3 backgroundColor = fogColour.rgb;
+            vec3 targetColor = backgroundColor;
+        #endif
+
+        vec3 foggedColor = mix(color.rgb, targetColor, fogValue);
+        vec3 foggedFadedColor = mix(backgroundColor, foggedColor, 1.0);
+        color = vec4(foggedFadedColor, color.a);
+    } else {
+        color.rgb = mix(color.rgb, fogColour.rgb, fogValue);
+    }
 }
 #endif
 
@@ -151,22 +205,26 @@ void main() {
 
     #ifdef ALPHA_CUTOUT
         if (color.a < ALPHA_CUTOUT) {
-        discard;
-    }
+            discard;
+        }
+    #endif
+
+    #ifdef CHECK_WATER_MASK
+        float waterMaskDepth = texelFetch(WaterMaskSampler, ivec2(gl_FragCoord.xy), 0).r;
+        if (gl_FragCoord.z <= waterMaskDepth) {
+            discard;
+        }
     #endif
 
     #ifdef OIT_ALPHA_ONLY
         executeAlphaOnlyPhase(gl_FragCoord.z, color.a);
     #else
-        #ifdef OIT_ACCUMULATE
-            color = sampleColorForAccumulation(color);
-            vec4 fogColor = vec4(fogColour.rgb * color.a, fogColour.a);
-        #else
-            vec4 fogColor = fogColour;
+        #ifdef RENDER_FOG
+            applyFog(color);
         #endif
 
-        #ifdef RENDER_FOG
-            applyFog(color, fogColor);
+        #ifdef OIT_ACCUMULATE
+            color = sampleColorForAccumulation(color);
         #endif
 
         fragColor = color;
