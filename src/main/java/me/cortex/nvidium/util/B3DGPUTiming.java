@@ -5,7 +5,7 @@ import com.mojang.blaze3d.systems.GpuQueryPool;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import me.cortex.nvidium.Nvidium;
-import me.cortex.nvidium.gl.TrackedObject;
+import me.cortex.nvidium.vk.TrackedObject;
 
 public class B3DGPUTiming extends TrackedObject {
     private final static int MAX_TIMINGS = 64;

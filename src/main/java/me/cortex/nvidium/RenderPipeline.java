@@ -38,7 +38,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-import static me.cortex.nvidium.gl.buffers.PersistentSparseAddressableBuffer.alignUp;
+import static me.cortex.nvidium.vk.buffers.VkSparseAddressableBuffer.alignUp;
 import static org.lwjgl.vulkan.VK10.*;
 
 public class RenderPipeline {

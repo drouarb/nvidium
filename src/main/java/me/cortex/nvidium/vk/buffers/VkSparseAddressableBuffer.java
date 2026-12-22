@@ -5,7 +5,7 @@ import com.mojang.blaze3d.vulkan.VulkanDevice;
 import com.mojang.blaze3d.vulkan.VulkanUtils;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
-import me.cortex.nvidium.gl.TrackedObject;
+import me.cortex.nvidium.vk.TrackedObject;
 import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;

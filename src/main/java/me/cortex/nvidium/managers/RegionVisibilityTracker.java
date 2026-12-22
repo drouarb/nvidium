@@ -2,8 +2,6 @@ package me.cortex.nvidium.managers;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
-import me.cortex.nvidium.gl.shader.Shader;
-import me.cortex.nvidium.sodiumCompat.ShaderLoader;
 import me.cortex.nvidium.util.DownloadTaskStream;
 import me.cortex.nvidium.vk.VkRenderDevice;
 import me.cortex.nvidium.vk.buffers.VkBuffer;
@@ -16,11 +14,6 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.util.Optional;
 
-import static me.cortex.nvidium.gl.shader.ShaderType.FRAGMENT;
-import static me.cortex.nvidium.gl.shader.ShaderType.MESH;
-import static org.lwjgl.opengl.GL42.glMemoryBarrier;
-import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BARRIER_BIT;
-import static org.lwjgl.opengl.NVMeshShader.glDrawMeshTasksNV;
 import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksEXT;
 
 public class RegionVisibilityTracker {

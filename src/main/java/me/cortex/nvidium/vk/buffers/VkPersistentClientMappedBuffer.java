@@ -3,7 +3,7 @@ package me.cortex.nvidium.vk.buffers;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vulkan.VulkanDevice;
 import com.mojang.blaze3d.vulkan.VulkanUtils;
-import me.cortex.nvidium.gl.TrackedObject;
+import me.cortex.nvidium.vk.TrackedObject;
 import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
