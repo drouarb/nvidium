@@ -12,7 +12,10 @@ import java.util.Deque;
 
 import static me.cortex.nvidium.util.SegmentedManager.SIZE_LIMIT;
 import static org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+import static org.lwjgl.vulkan.VK13.*;
 
 public class UploadingBufferStream implements ITickable {
     private final VkRenderDevice device;
@@ -27,12 +30,13 @@ public class UploadingBufferStream implements ITickable {
     public UploadingBufferStream(VkRenderDevice device, long size) {
         this.device = device;
         this.allocationArena.setLimit(size);
-        this.uploadBuffer = device.createClientMappedBuffer(size,VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT, () -> "UploadStagingBuffer");
+        this.uploadBuffer = device.createClientMappedBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT, () -> "UploadStagingBuffer");
         TickableManager.register(this);
     }
 
     private long caddr = -1;
     private long offset = 0;
+
     public long upload(VkBuffer buffer, long destOffset, long size) {
         if (size > Integer.MAX_VALUE || size == 0 || size < 0) {
             throw new IllegalArgumentException();
@@ -40,7 +44,7 @@ public class UploadingBufferStream implements ITickable {
         if (destOffset < 0) {
             throw new IllegalStateException();
         }
-        if (destOffset+size > buffer.getSize()) {
+        if (destOffset + size > buffer.getSize()) {
             throw new IllegalStateException();
         }
 
@@ -91,16 +95,19 @@ public class UploadingBufferStream implements ITickable {
         }
 
         VulkanCommandEncoder commandEncoder = device.getVkDevice().createCommandEncoder();
-        device.barrier(commandEncoder.commandBuffer());
-        // TODO glMemoryBarrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
         //Execute all the copies
         for (var entry : this.uploadList) {
             device.copyBuffer(this.uploadBuffer, entry.target, entry.uploadOffset, entry.targetOffset, entry.size);
         }
         this.uploadList.clear();
 
-        device.barrier(commandEncoder.commandBuffer());
-        // TODO glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+        // Barrier all, maybe we could collect updated buffers but whatever
+        device.barrier(commandEncoder.commandBuffer(),
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+        );
 
         this.caddr = -1;
         this.offset = 0;
@@ -131,10 +138,13 @@ public class UploadingBufferStream implements ITickable {
     public void delete() {
         TickableManager.remove(this);
         this.uploadBuffer.delete();
-        this.frames.forEach(frame->frame.fence.close());
+        this.frames.forEach(frame -> frame.fence.close());
     }
 
-    private record UploadFrame(GpuFence fence, LongArrayList allocations) {}
-    private record UploadData(VkBuffer target, long uploadOffset, long targetOffset, long size) {}
+    private record UploadFrame(GpuFence fence, LongArrayList allocations) {
+    }
+
+    private record UploadData(VkBuffer target, long uploadOffset, long targetOffset, long size) {
+    }
 
 }

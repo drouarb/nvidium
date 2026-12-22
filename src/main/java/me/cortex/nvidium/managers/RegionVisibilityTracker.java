@@ -15,6 +15,9 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.util.Optional;
 
 import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksEXT;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
+import static org.lwjgl.vulkan.VK13.*;
 
 public class RegionVisibilityTracker {
     private final VkPipeline shader;
@@ -23,6 +26,7 @@ public class RegionVisibilityTracker {
     private final DownloadTaskStream downStream;
     private final int[] frustum;
     private final int[] visible;
+
     public RegionVisibilityTracker(VkRenderDevice device, VkPipelineLayout layout, DownloadTaskStream downStream, int maxRegions) {
         this.device = device;
         this.downStream = downStream;
@@ -45,15 +49,22 @@ public class RegionVisibilityTracker {
     }
 
     private int fram = 0;
+
     //This is kind of evil in the fact that it just reuses the visibility buffer
-    public void computeVisibility(VkCommandBuffer commandBuffer,  int regionCount) {
+    public void computeVisibility(VkCommandBuffer commandBuffer, int regionCount) {
         shader.bind(commandBuffer);
         fram++;
         vkCmdDrawMeshTasksEXT(commandBuffer, regionCount, 1, 1);
     }
 
-    public void tickDownload(VkCommandBuffer commandBuffer,  int regionCount, VkBuffer regionVisibilityBuffer, short[] regionMapping) {
-        device.barrier(commandBuffer);
+    public void tickDownload(VkCommandBuffer commandBuffer, int regionCount, VkBuffer regionVisibilityBuffer, short[] regionMapping) {
+        device.bufferBarrier(commandBuffer,
+                VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT,
+                regionVisibilityBuffer
+        );
 
         downStream.download(regionVisibilityBuffer, 0, regionCount, ptr -> {
             for (int i = 0; i < regionMapping.length; i++) {
@@ -84,7 +95,7 @@ public class RegionVisibilityTracker {
         int id = -1;
         for (int i = 0; i < maxIndex; i++) {
             if (frustum[i] <= 200) continue;
-            int rank =  - visible[i];
+            int rank = -visible[i];
             //int rank = -visible[i];
             if (maxRank < rank) {
                 maxRank = rank;

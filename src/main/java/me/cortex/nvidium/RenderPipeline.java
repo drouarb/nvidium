@@ -39,7 +39,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 import static me.cortex.nvidium.vk.buffers.VkSparseAddressableBuffer.alignUp;
+import static org.lwjgl.vulkan.KHRSynchronization2.*;
 import static org.lwjgl.vulkan.VK10.*;
+import static org.lwjgl.vulkan.VK13.*;
 
 public class RenderPipeline {
     final int DEBUG_RENDER_LEVEL = 0; //0: no debug, 1: region debug, 2: section debug
@@ -302,6 +304,7 @@ public class RenderPipeline {
         {
 
             //The region data indicies is located at the end of the sceneUniform
+            boolean filled = false;
             IntSortedSet regions = new IntAVLTreeSet();
             for (int i = 0; i < rm.maxRegionIndex(); i++) {
                 if (!rm.regionExists(i)) continue;
@@ -336,12 +339,22 @@ public class RenderPipeline {
                                     256,
                                     0
                             );
+                            filled = true;
                         }
                     }
                     regionVisibilityTracker.clear(i);
                 }
 
             }
+            // Ensure vkCmdFillBuffer are applied
+            if (filled)
+                device.bufferBarrier(device.getVkDevice().createCommandEncoder().commandBuffer(),
+                        VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                        sectionVisibility
+                );
 
             regionMap = new short[regions.size()];
             if (visibleRegions == 0) {
@@ -482,7 +495,14 @@ public class RenderPipeline {
             regionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
         }
 
-        device.barrier(vkCommandEncoder.commandBuffer());
+        // RegionRaster write mask on mesh & frag, SectionRaster consumes on task
+        device.bufferBarrier(vkCommandEncoder.commandBuffer(),
+                VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT_KHR,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                regionVisibility
+        );
 
         try (RenderPass renderPass = commandEncoder.createRenderPass(
                         () -> "Nvidium Section Raster",
@@ -497,15 +517,44 @@ public class RenderPipeline {
             sectionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
         }
 
+        // SectionRaster write on mesh & frag, CmdBufferBuilder will eat it
+        device.bufferBarrier(vkCommandEncoder.commandBuffer(),
+                VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT_KHR,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                sectionVisibility
+        );
+
         sceneUniform.bind(vkCommandEncoder.commandBuffer(), layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_COMPUTE);
-        device.barrier(vkCommandEncoder.commandBuffer());
         if (regionSortSize != 0) {
             regionSectionSorter.dispatch(commandEncoder, vkCommandEncoder.commandBuffer(), regionSortSize);
-            device.barrier(vkCommandEncoder.commandBuffer());
+            // RegionSectionSorter sort sections and write to sectionBuffer for CmdBufferBuilder
+            device.bufferBarrier(vkCommandEncoder.commandBuffer(),
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                    sectionManager.getRegionManager().sectionBuffer
+            );
         }
 
         cmdBufferBuilder.dispatch(commandEncoder, vkCommandEncoder.commandBuffer(), visibleRegions);
-        device.barrier(vkCommandEncoder.commandBuffer());
+        // CmdBufferBuilder write 3 indirect & sectionIndices
+        device.bufferBarrier(vkCommandEncoder.commandBuffer(),
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                sectionIndices
+        );
+        device.bufferBarrier(vkCommandEncoder.commandBuffer(),
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
+                terrainCommandBuffer, translucencyCommandBuffer, temporalCommandBuffer
+        );
 
         prevRegionCount = visibleRegions;
 

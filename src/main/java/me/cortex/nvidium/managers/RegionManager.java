@@ -29,7 +29,7 @@ public class RegionManager {
     private static final int TOTAL_SECTION_META_SIZE = SectionManager.SECTION_SIZE * 256;
 
     private final VkDeviceOnlyMappedBuffer regionBuffer;
-    private final VkDeviceOnlyMappedBuffer sectionBuffer;
+    public final VkDeviceOnlyMappedBuffer sectionBuffer;
     private final VkRenderDevice device;
     private final UploadingBufferStream uploadStream;
 

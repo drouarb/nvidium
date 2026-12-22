@@ -31,16 +31,54 @@ public class VkRenderDevice {
         return new VkPersistentClientMappedBuffer(size, bufferUsage, allocFlags, label);
     }
 
-    public void barrier(VkCommandBuffer commandBuffer) {
+    public void barrierAll(VkCommandBuffer commandBuffer) {
+        this.barrier(commandBuffer,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT
+        );
+    }
+
+    public void barrier(VkCommandBuffer commandBuffer, long srcStageMask, long srcAccessMask, long dstStageMask, long dstAccessMask) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            // TODO BETTER BARRIER
-            VkMemoryBarrier2.Buffer memoryBarrier = VkMemoryBarrier2.calloc(1, stack).sType$Default();
-            memoryBarrier.srcStageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-            memoryBarrier.srcAccessMask(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
-            memoryBarrier.dstStageMask(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-            memoryBarrier.dstAccessMask(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+            VkMemoryBarrier2.Buffer memoryBarrier = VkMemoryBarrier2.calloc(1, stack)
+                    .sType$Default();
+
+            memoryBarrier.srcStageMask(srcStageMask);
+            memoryBarrier.srcAccessMask(srcAccessMask);
+            memoryBarrier.dstStageMask(dstStageMask);
+            memoryBarrier.dstAccessMask(dstAccessMask);
+
             VkDependencyInfo depInfo = VkDependencyInfo.calloc(stack).sType$Default();
             depInfo.pMemoryBarriers(memoryBarrier);
+
+            KHRSynchronization2.vkCmdPipelineBarrier2KHR(commandBuffer, depInfo);
+        }
+    }
+
+    public void bufferBarrier(VkCommandBuffer commandBuffer, long srcStageMask, long srcAccessMask, long dstStageMask, long dstAccessMask, VkBuffer... buffers) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkBufferMemoryBarrier2.Buffer barriers = VkBufferMemoryBarrier2.calloc(buffers.length, stack);
+
+            for (int i = 0; i < buffers.length; i++) {
+                barriers.get(i)
+                        .sType$Default()
+                        .srcStageMask(srcStageMask)
+                        .srcAccessMask(srcAccessMask)
+                        .dstStageMask(dstStageMask)
+                        .dstAccessMask(dstAccessMask)
+                        .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                        .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                        .buffer(buffers[i].getHandle())
+                        .offset(0)
+                        .size(VK_WHOLE_SIZE);
+            }
+
+            VkDependencyInfo depInfo = VkDependencyInfo.calloc(stack)
+                    .sType$Default()
+                    .pBufferMemoryBarriers(barriers);
+
             KHRSynchronization2.vkCmdPipelineBarrier2KHR(commandBuffer, depInfo);
         }
     }
