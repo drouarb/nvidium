@@ -29,7 +29,7 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": ["26.4"],
+    "minecraft": ["26.4", "26.4.1"],
     "sodium": ["0.9.4"]
   }
 }
