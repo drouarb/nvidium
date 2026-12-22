@@ -10,7 +10,7 @@ import static org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BI
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 //Download stream from gpu to cpu
-public class DownloadTaskStream {
+public class DownloadTaskStream implements ITickable {
     public interface IDownloadFinishedCallback {void accept(long addr);}
 
     private record Download(long addr, IDownloadFinishedCallback callback) {}
@@ -38,7 +38,8 @@ public class DownloadTaskStream {
         allocations[cidx].add(new Download(addr, callback));
     }
 
-    void tick() {
+    @Override
+    public void tick() {
         cidx = (cidx+1)%allocations.length;
         for (var download : allocations[cidx]) {
             download.callback.accept(download.addr + buffer.clientAddress());

@@ -1,6 +1,7 @@
 package me.cortex.nvidium.util;
 
 import me.cortex.nvidium.Nvidium;
+import me.cortex.nvidium.vk.VkFencePool;
 import me.cortex.nvidium.vk.VkRenderDevice;
 import me.cortex.nvidium.vk.buffers.VkBuffer;
 import me.cortex.nvidium.vk.buffers.VkSparseAddressableBuffer;
@@ -19,11 +20,11 @@ public class BufferArena {
     private final long memory_size;
 
 
-    public BufferArena(VkRenderDevice device, long memory, int vertexFormatSize) {
+    public BufferArena(VkRenderDevice device, VkFencePool fencePool, long memory, int vertexFormatSize) {
         this.vertexFormatSize = vertexFormatSize;
         this.memory_size = memory;
         if (Nvidium.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER) {
-            buffer = device.createSparseBuffer(80000000000L, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0,
+            buffer = device.createSparseBuffer(fencePool, 80000000000L, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0,
                     () -> "TerrainArena");
         } else {
             buffer = device.createDeviceOnlyMappedBuffer(memory, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0,

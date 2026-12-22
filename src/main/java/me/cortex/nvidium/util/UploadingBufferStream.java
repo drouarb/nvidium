@@ -14,7 +14,7 @@ import static me.cortex.nvidium.util.SegmentedManager.SIZE_LIMIT;
 import static org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 
-public class UploadingBufferStream {
+public class UploadingBufferStream implements ITickable {
     private final VkRenderDevice device;
     private final SegmentedManager allocationArena = new SegmentedManager();
     private final VkPersistentClientMappedBuffer uploadBuffer;
@@ -106,6 +106,7 @@ public class UploadingBufferStream {
         this.offset = 0;
     }
 
+    @Override
     public void tick() {
         this.commit();
         if (!this.thisFrameAllocations.isEmpty()) {

@@ -6,6 +6,7 @@ import me.cortex.nvidium.managers.SectionManager;
 import me.cortex.nvidium.sodiumCompat.NvidiumCompactChunkVertex;
 import me.cortex.nvidium.util.DownloadTaskStream;
 import me.cortex.nvidium.util.UploadingBufferStream;
+import me.cortex.nvidium.vk.VkFencePool;
 import me.cortex.nvidium.vk.VkRenderDevice;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -26,6 +27,7 @@ import static org.lwjgl.opengl.NVXGPUMemoryInfo.GL_GPU_MEMORY_INFO_CURRENT_AVAIL
 public class NvidiumWorldRenderer {
     private static final VkRenderDevice device = new VkRenderDevice();
 
+    private final VkFencePool fencePool;
     private final UploadingBufferStream uploadStream;
     private final DownloadTaskStream downloadStream;
 
@@ -40,6 +42,7 @@ public class NvidiumWorldRenderer {
     //Note: the reason that asyncChunkTracker is passed in as an already constructed object is cause of the amount of argmuents it takes to construct it
     public NvidiumWorldRenderer() {
         int frames = 3;
+        this.fencePool = new VkFencePool(device.getVkDevice());
         //32 mb upload buffer
         this.uploadStream = new UploadingBufferStream(device, 32000000);
         //8 mb download buffer
@@ -47,7 +50,7 @@ public class NvidiumWorldRenderer {
 
         update_allowed_memory();
         //this.sectionManager = new SectionManager(device, max_geometry_memory*1024*1024, uploadStream, 150, 24, CompactChunkVertex.STRIDE);
-        this.sectionManager = new SectionManager(device, max_geometry_memory*1024*1024, uploadStream, Nvidium.config.use_sodium_vertex_format ? ChunkMeshFormats.COMPACT.getVertexFormat().getVertexSize() : NvidiumCompactChunkVertex.STRIDE, this);
+        this.sectionManager = new SectionManager(device, fencePool,max_geometry_memory*1024*1024, uploadStream, Nvidium.config.use_sodium_vertex_format ? ChunkMeshFormats.COMPACT.getVertexFormat().getVertexSize() : NvidiumCompactChunkVertex.STRIDE, this);
         this.renderPipeline = new RenderPipeline(device, uploadStream, downloadStream, sectionManager);
     }
 
@@ -60,6 +63,7 @@ public class NvidiumWorldRenderer {
         downloadStream.delete();
         renderPipeline.delete();
         sectionManager.destroy();
+        fencePool.free();
     }
 
     public void reloadShaders() {

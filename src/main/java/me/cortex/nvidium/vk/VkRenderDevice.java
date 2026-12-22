@@ -20,7 +20,7 @@ public class VkRenderDevice {
     private final VulkanDevice vkDevice;
 
     public VkRenderDevice() {
-        vkDevice = (VulkanDevice)((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
+        vkDevice = (VulkanDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
     }
 
     public VulkanDevice getVkDevice() {
@@ -63,8 +63,8 @@ public class VkRenderDevice {
         }
     }
 
-    public VkSparseAddressableBuffer createSparseBuffer(long size, int bufferUsage, int allocFlags, Supplier<String> label) {
-        return new VkSparseAddressableBuffer(size, bufferUsage, allocFlags, label);
+    public VkSparseAddressableBuffer createSparseBuffer(VkFencePool fencePool, long size, int bufferUsage, int allocFlags, Supplier<String> label) {
+        return new VkSparseAddressableBuffer(fencePool, size, bufferUsage, allocFlags, label);
     }
 
     public VkDeviceOnlyMappedBuffer createDeviceOnlyMappedBuffer(long size, int bufferUsage, int allocFlags, Supplier<String> label) {

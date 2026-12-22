@@ -9,6 +9,7 @@ import me.cortex.nvidium.sodiumCompat.IRepackagedResult;
 import me.cortex.nvidium.util.BufferArena;
 import me.cortex.nvidium.util.SegmentedManager;
 import me.cortex.nvidium.util.UploadingBufferStream;
+import me.cortex.nvidium.vk.VkFencePool;
 import me.cortex.nvidium.vk.VkRenderDevice;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
@@ -47,7 +48,7 @@ public class SectionManager {
 
     private final LongSet hiddenSectionKeys = new LongOpenHashSet();
 
-    public SectionManager(VkRenderDevice device, long fallbackMemorySize, UploadingBufferStream uploadStream, int quadVertexSize, NvidiumWorldRenderer worldRenderer) {
+    public SectionManager(VkRenderDevice device, VkFencePool fencePool, long fallbackMemorySize, UploadingBufferStream uploadStream, int quadVertexSize, NvidiumWorldRenderer worldRenderer) {
         int maxRegions = 50_000;
 
         this.device = device;
@@ -55,7 +56,7 @@ public class SectionManager {
 
         this.quadVertexSize = quadVertexSize;
 
-        this.terrainAreana = new BufferArena(device, fallbackMemorySize, quadVertexSize);
+        this.terrainAreana = new BufferArena(device, fencePool, fallbackMemorySize, quadVertexSize);
         this.regionManager = new RegionManager(device, maxRegions, maxRegions * 200, uploadStream, worldRenderer::enqueueRegionSort);
 
         this.section2id.defaultReturnValue(-1);
