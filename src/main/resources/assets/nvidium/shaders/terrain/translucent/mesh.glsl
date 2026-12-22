@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 
-layout(binding = 1) uniform sampler2D tex_light;
+layout(binding = 2) uniform sampler2D tex_light;
 
 #moj_import <nvidium:occlusion/scene.glsl>
 #moj_import <nvidium:terrain/vertex_format/vertex_format.glsl>
