@@ -40,10 +40,10 @@ void main() {
 
     task.quadCount = sectionData.data[sectionId].tranlucentQuadCount;
     #ifdef TRANSLUCENCY_SORTING_QUADS
-    jiggle = uint8_t(min(task.quadCount>>1,(uint(frameId)&1)));//Jiggle by 1 quads (either 0 or 1)//*15
+    task.jiggle = uint8_t(min(task.quadCount>>1,(uint(frameId)&1)));//Jiggle by 1 quads (either 0 or 1)//*15
     //jiggle = uint8_t(0);
-    task.quadCount += jiggle;
-    task.originAndBaseData.w = uintBitsToFloat(baseDataOffset - uint(jiggle));
+    task.quadCount += task.jiggle;
+    task.originAndBaseData.w = uintBitsToFloat(baseDataOffset - uint(task.jiggle));
     #else
     task.originAndBaseData.w = uintBitsToFloat(baseDataOffset);
     #endif

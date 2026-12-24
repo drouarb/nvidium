@@ -78,9 +78,9 @@ void emitVertex(uint vertexBaseId, uint innerId) {
 #ifdef TRANSLUCENCY_SORTING_QUADS
 void computeDepth(uint vertexBaseId) {
     for (uint innerId = 0; innerId < 4; innerId++) {
-        Vertex V = terrainData[vertexBaseId + innerId];
+        Vertex V = terrainData.data[vertexBaseId + innerId];
         uint outId = (gl_LocalInvocationID.x<<2)+innerId;
-        vec3 pos = decodeVertexPosition(V)+originAndBaseData.xyz;
+        vec3 pos = decodeVertexPosition(V)+task.originAndBaseData.xyz;
         vec3 exactPos = pos+subchunkOffset.xyz;
         depthPos += exactPos;
     }
@@ -116,12 +116,12 @@ void swapQuads(uint idxA, uint idxB) {
 }
 
 void performTranslucencySort() {
-    uint baseQuadPtr = floatBitsToUint(originAndBaseData.w) + (gl_WorkGroupID.x<<5);
+    uint baseQuadPtr = floatBitsToUint(task.originAndBaseData.w) + (gl_WorkGroupID.x<<5);
 
     float depth = dot(depthPos, depthPos) * ((1/4.0f)*(1/4.0f));
     depthBuffers[gl_LocalInvocationID.x] = depth;
 
-    if (gl_GlobalInvocationID.x < jiggle) {
+    if (gl_GlobalInvocationID.x < task.jiggle) {
         //If we are in the jiggle index dont attempt to swap else we start rendering garbage data
         depthBuffers[gl_LocalInvocationID.x] = -9999.0f;
     }
@@ -178,11 +178,11 @@ void main() {
     memoryBarrierShared();
 
     //If we are at the start, dont want to render as it contains garbled data (out of bounds)
-    if (gl_GlobalInvocationID.x < jiggle) {
-        gl_MeshVerticesNV[(gl_LocalInvocationID.x<<2)+0].gl_Position = vec4(1,1,1,-1);
-        gl_MeshVerticesNV[(gl_LocalInvocationID.x<<2)+1].gl_Position = vec4(1,1,1,-1);
-        gl_MeshVerticesNV[(gl_LocalInvocationID.x<<2)+2].gl_Position = vec4(1,1,1,-1);
-        gl_MeshVerticesNV[(gl_LocalInvocationID.x<<2)+3].gl_Position = vec4(1,1,1,-1);
+    if (gl_GlobalInvocationID.x < task.jiggle) {
+        gl_MeshVerticesEXT[(gl_LocalInvocationID.x<<2)+0].gl_Position = vec4(1,1,1,-1);
+        gl_MeshVerticesEXT[(gl_LocalInvocationID.x<<2)+1].gl_Position = vec4(1,1,1,-1);
+        gl_MeshVerticesEXT[(gl_LocalInvocationID.x<<2)+2].gl_Position = vec4(1,1,1,-1);
+        gl_MeshVerticesEXT[(gl_LocalInvocationID.x<<2)+3].gl_Position = vec4(1,1,1,-1);
 
     } else {
         emitVertex(id, 0);
