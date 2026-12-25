@@ -1,10 +1,10 @@
 package me.cortex.nvidium.vk.buffers;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanUtils;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanUtils;
+import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
 import me.cortex.nvidium.vk.TrackedObject;
-import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
 import me.cortex.nvidium.vk.shader.VkPipelineLayout;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -32,7 +32,7 @@ public class VkDeviceOnlyMappedBuffer extends TrackedObject implements VkBuffer 
     public VkDeviceOnlyMappedBuffer(long size, int bufferUsage, int allocFlags, Supplier<String> label) {
         this.label = label;
 
-        vkDevice = (VulkanDevice)((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
+        vkDevice = (VulkanDevice)((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
         this.size = size;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {

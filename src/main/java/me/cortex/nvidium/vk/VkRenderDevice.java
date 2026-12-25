@@ -1,13 +1,18 @@
 package me.cortex.nvidium.vk;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.frontend.FrontendRenderPass;
+import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
+import me.cortex.nvidium.mixin.minecraft.FrontendRenderPassAccessor;
 import me.cortex.nvidium.vk.buffers.VkBuffer;
 import me.cortex.nvidium.vk.buffers.VkDeviceOnlyMappedBuffer;
 import me.cortex.nvidium.vk.buffers.VkPersistentClientMappedBuffer;
 import me.cortex.nvidium.vk.buffers.VkSparseAddressableBuffer;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -20,7 +25,7 @@ public class VkRenderDevice {
     private final VulkanDevice vkDevice;
 
     public VkRenderDevice() {
-        vkDevice = (VulkanDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
+        vkDevice = (VulkanDevice) ((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
     }
 
     public VulkanDevice getVkDevice() {
@@ -99,6 +104,56 @@ public class VkRenderDevice {
                     copyRegion
             );
         }
+    }
+
+    public void beginRendering(VkCommandBuffer commandBuffer, FrontendRenderPass renderPass) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkRenderingInfo renderingInfo = VkRenderingInfo.calloc(stack)
+                    .sType$Default();
+
+            RenderPass.RenderArea area = ((FrontendRenderPassAccessor)renderPass).nvidium$getRenderArea();
+            renderingInfo.renderArea().offset().set(area.x(), area.y());
+            renderingInfo.renderArea().extent().set(area.width(), area.height());
+
+            renderingInfo.layerCount(1);
+            renderingInfo.viewMask(0);
+
+            var colorAttachments = ((FrontendRenderPassAccessor)renderPass).nvidium$getColorAttachments();
+            VkRenderingAttachmentInfo.Buffer colorAttachmentInfo = VkRenderingAttachmentInfo.calloc(colorAttachments.size(), stack);
+            for (int i = 0; i < colorAttachments.size(); i++) {
+                colorAttachmentInfo.position(i)
+                        .sType$Default();
+
+                if (colorAttachments.get(i) == null)
+                    continue;
+
+                colorAttachmentInfo
+                        .imageView(((VulkanGpuTextureView)colorAttachments.get(i).textureView()).vkImageView())
+                        .imageLayout(VK_IMAGE_LAYOUT_GENERAL)
+                        .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+            }
+            colorAttachmentInfo.position(0);
+            renderingInfo.pColorAttachments(colorAttachmentInfo);
+
+            if (((FrontendRenderPassAccessor) renderPass).nvidium$hasDepthAttachment()) {
+                VulkanGpuTextureView mainDepth = (VulkanGpuTextureView)Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView();
+
+                VkRenderingAttachmentInfo depthAttachmentInfo = VkRenderingAttachmentInfo.calloc(stack)
+                        .sType$Default()
+                        .imageView(mainDepth.vkImageView())
+                        .imageLayout(VK_IMAGE_LAYOUT_GENERAL)
+                        .loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+                renderingInfo.pDepthAttachment(depthAttachmentInfo);
+            }
+
+            KHRDynamicRendering.vkCmdBeginRenderingKHR(commandBuffer, renderingInfo);
+        }
+    }
+
+    public void endRendering(VkCommandBuffer commandBuffer) {
+        KHRDynamicRendering.vkCmdEndRenderingKHR(commandBuffer);
     }
 
     public VkSparseAddressableBuffer createSparseBuffer(VkFencePool fencePool, long size, int bufferUsage, int allocFlags, Supplier<String> label) {

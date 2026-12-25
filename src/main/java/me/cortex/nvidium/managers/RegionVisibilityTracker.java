@@ -1,7 +1,7 @@
 package me.cortex.nvidium.managers;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import me.cortex.nvidium.util.DownloadTaskStream;
 import me.cortex.nvidium.vk.VkRenderDevice;
 import me.cortex.nvidium.vk.buffers.VkBuffer;
@@ -16,7 +16,6 @@ import java.util.Optional;
 
 import static org.lwjgl.vulkan.EXTMeshShader.vkCmdDrawMeshTasksEXT;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
-import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
 import static org.lwjgl.vulkan.VK13.*;
 
 public class RegionVisibilityTracker {

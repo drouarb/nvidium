@@ -1,8 +1,8 @@
 package me.cortex.nvidium.util;
 
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuQueryPool;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.GpuQueryPool;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import me.cortex.nvidium.Nvidium;
 import me.cortex.nvidium.vk.TrackedObject;

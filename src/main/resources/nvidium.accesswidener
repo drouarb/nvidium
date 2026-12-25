@@ -1,5 +1,6 @@
 accessWidener v1 official
 
-accessible class com/mojang/blaze3d/opengl/GlDevice
-accessible method com/mojang/blaze3d/vulkan/VulkanCommandEncoder commandBuffer ()Lorg/lwjgl/vulkan/VkCommandBuffer;
-accessible method com/mojang/blaze3d/vulkan/VulkanCommandEncoder memoryBarrier (Lorg/lwjgl/system/MemoryStack;)V
+accessible class com/mojang/renderpearl/backend/opengl/GlDevice
+
+accessible method com/mojang/renderpearl/backend/vulkan/VulkanCommandEncoder commandBuffer ()Lorg/lwjgl/vulkan/VkCommandBuffer;
+accessible method com/mojang/renderpearl/backend/vulkan/VulkanCommandEncoder memoryBarrier (Lorg/lwjgl/system/MemoryStack;)V

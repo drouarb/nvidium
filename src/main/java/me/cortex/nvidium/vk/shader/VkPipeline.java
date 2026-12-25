@@ -1,12 +1,11 @@
 package me.cortex.nvidium.vk.shader;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import me.cortex.nvidium.Nvidium;
-import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
+import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
 import me.cortex.nvidium.sodiumCompat.ShaderLoader;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
@@ -17,8 +16,6 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,7 +47,7 @@ public class VkPipeline {
     }
 
     public void delete() {
-        VkDevice vkDevice = ((VulkanDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
+        VkDevice vkDevice = ((VulkanDevice) ((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
 
         vkDestroyPipeline(vkDevice, pipeline, null);
         for (long shaderModule : shaderModules) {
@@ -113,7 +110,7 @@ public class VkPipeline {
 
         public VkPipeline compile() {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                VkDevice vkDevice = ((VulkanDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
+                VkDevice vkDevice = ((VulkanDevice) ((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
 
                 VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(sources.size(), stack);
 
@@ -247,7 +244,7 @@ public class VkPipeline {
 
         public VkPipeline compileCompute() {
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                VkDevice vkDevice = ((VulkanDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
+                VkDevice vkDevice = ((VulkanDevice) ((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend()).vkDevice();
 
                 GlslCompiler compiler = new GlslCompiler();
                 long[] shaderModules = sources

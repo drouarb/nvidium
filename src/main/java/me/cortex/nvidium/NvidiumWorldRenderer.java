@@ -1,6 +1,7 @@
 package me.cortex.nvidium;
 
-import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import me.cortex.nvidium.config.TranslucencySortingLevel;
 import me.cortex.nvidium.managers.SectionManager;
 import me.cortex.nvidium.sodiumCompat.NvidiumCompactChunkVertex;
@@ -17,6 +18,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.minecraft.client.renderer.oit.OitStage;
 import org.joml.Matrix4fc;
 
 import java.util.ArrayList;
@@ -59,9 +61,9 @@ public class NvidiumWorldRenderer {
     }
 
     public void delete() {
+        renderPipeline.delete();
         uploadStream.delete();
         downloadStream.delete();
-        renderPipeline.delete();
         sectionManager.destroy();
         fencePool.free();
     }
@@ -70,8 +72,12 @@ public class NvidiumWorldRenderer {
         renderPipeline.reloadShaders();
     }
 
-    public void renderFrame(TerrainRenderPass pass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices matrices, double x, double y, double z, GpuSampler terrainSampler) {
-        renderPipeline.renderFrame(pass, viewport, fogParameters, matrices, x, y, z, terrainSampler);
+    public void prepareFrame(Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices crm, double px, double py, double pz) {
+        renderPipeline.prepareFrame(viewport, fogParameters, crm, px, py, pz);
+    }
+
+    public void renderFrame(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler) {
+        renderPipeline.renderFrame(pass, renderPass, terrainSampler);
 
         while (sectionManager.terrainAreana.getUsedMB() > (max_geometry_memory - 100)) {
             renderPipeline.removeARegion();
@@ -83,8 +89,12 @@ public class NvidiumWorldRenderer {
         }
     }
 
-    public void renderTranslucent(TerrainRenderPass pass, GpuSampler terrainSampler) {
-        this.renderPipeline.renderTranslucent(pass, terrainSampler);
+    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler, OitStage stage) {
+        this.renderPipeline.renderTranslucent(pass, renderPass, terrainSampler, stage);
+    }
+
+    public void endFrame() {
+        this.renderPipeline.endFrame();
     }
 
     public void deleteSection(RenderSection section) {

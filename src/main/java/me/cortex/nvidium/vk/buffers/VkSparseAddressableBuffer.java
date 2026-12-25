@@ -1,14 +1,14 @@
 package me.cortex.nvidium.vk.buffers;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanUtils;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanUtils;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
+import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
 import me.cortex.nvidium.util.ITickable;
 import me.cortex.nvidium.util.TickableManager;
 import me.cortex.nvidium.vk.TrackedObject;
-import me.cortex.nvidium.mixin.minecraft.GpuDeviceAccessor;
 import me.cortex.nvidium.vk.VkFencePool;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -54,7 +54,7 @@ public class VkSparseAddressableBuffer extends TrackedObject implements VkBuffer
         this.fencePool = fencePool;
         this.label = label;
 
-        vkDevice = (VulkanDevice)((GpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
+        vkDevice = (VulkanDevice)((FrontendGpuDeviceAccessor) RenderSystem.getDevice()).nvidium$getGpuDeviceBackend();
         this.size = alignUp(size, PAGE_SIZE);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {

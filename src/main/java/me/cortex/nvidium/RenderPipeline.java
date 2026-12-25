@@ -1,17 +1,17 @@
 package me.cortex.nvidium;
 
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import it.unimi.dsi.fastutil.ints.*;
 import me.cortex.nvidium.config.StatisticsLoggingLevel;
 import me.cortex.nvidium.config.TranslucencySortingLevel;
 import me.cortex.nvidium.managers.RegionManager;
 import me.cortex.nvidium.managers.RegionVisibilityTracker;
 import me.cortex.nvidium.managers.SectionManager;
-import me.cortex.nvidium.mixin.minecraft.CommandEncoderAccessor;
+import me.cortex.nvidium.mixin.minecraft.FrontendCommandEncoderAccessor;
 import me.cortex.nvidium.mixin.minecraft.TextureAtlasAccessor;
 import me.cortex.nvidium.renderers.*;
 import me.cortex.nvidium.util.*;
@@ -27,6 +27,7 @@ import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.joml.*;
 import org.lwjgl.system.MemoryUtil;
@@ -35,8 +36,6 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import java.lang.Math;
 import java.util.BitSet;
 import java.util.List;
-import java.util.Optional;
-import java.util.OptionalDouble;
 
 import static me.cortex.nvidium.vk.buffers.VkSparseAddressableBuffer.alignUp;
 import static org.lwjgl.vulkan.KHRSynchronization2.*;
@@ -256,17 +255,14 @@ public class RenderPipeline {
         MemoryUtil.memPutLong(ptr, pos);
     }
 
+    short[] regionMap;
     private int prevRegionCount;
+    private int visibleRegions;
+    private int regionSortSize;
     private int frameId;
     private boolean compiledForFog = false;
 
-    //TODO FIXME: regions that where in frustum but are now out of frustum must have the visibility data cleared
-    // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
-    //NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
-    public void renderFrame(TerrainRenderPass pass, Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices crm, double px, double py, double pz, GpuSampler terrainSampler) {
-        if (sectionManager.getRegionManager().regionCount() == 0)
-            return;//Dont render anything if there is nothing to render
-
+    public void prepareFrame(Viewport viewport, FogParameters fogParameters, ChunkRenderMatrices crm, double px, double py, double pz) {
         /*
         for (int i = 0; i <3*3*3;i++) {
             new NvidiumAPI("nvidium").setRegionTransformId(1, i%3, (i/3)%3, ((i/3)/3)%3);
@@ -278,8 +274,6 @@ public class RenderPipeline {
         Vector3i blockPos = new Vector3i(((int) Math.floor(px)), ((int) Math.floor(py)), ((int) Math.floor(pz)));
         Vector3i chunkPos = new Vector3i(blockPos.x >> 4, blockPos.y >> 4, blockPos.z >> 4);
         //  /tp @p 0.0 -1.62 0.0 0 0
-        //Clear the first gl error, not our fault
-        //glGetError();
 
         int screenWidth = Minecraft.getInstance().getWindow().getWidth();
         int screenHeight = Minecraft.getInstance().getWindow().getHeight();
@@ -294,12 +288,9 @@ public class RenderPipeline {
         float subTexelWidth = (float) (subTexelOffset - (((1.0D / textureAtlas.nvidium$getWidth()) / subTexelPrecision)));
         float subTexelHeight = (float) (subTexelOffset - (((1.0D / textureAtlas.nvidium$getHeight()) / subTexelPrecision)));
 
-        int visibleRegions = 0;
-
-        long queryAddr = 0;
+        visibleRegions = 0;
         var rm = sectionManager.getRegionManager();
 
-        short[] regionMap;
         //Enqueue all the visible regions
         {
 
@@ -362,7 +353,6 @@ public class RenderPipeline {
                 return;
             }
             long addr = uploadStream.upload(sceneUniform, SCENE_SIZE, visibleRegions * 2L);
-            queryAddr = addr;//This is ungodly hacky
             int j = 0;
             for (int i : regions) {
                 regionMap[j] = (short) i;
@@ -459,7 +449,7 @@ public class RenderPipeline {
             regionsToSort.clear();
         }
 
-        int regionSortSize = this.regionsToSort.size();
+        regionSortSize = this.regionsToSort.size();
 
         if (regionSortSize != 0) {
             long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
@@ -474,26 +464,28 @@ public class RenderPipeline {
         uploadStream.commit();
 
         TickableManager.TickAll();
+    }
+
+    //TODO FIXME: regions that where in frustum but are now out of frustum must have the visibility data cleared
+    // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
+    //NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
+    public void renderFrame(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler) {
+        if (sectionManager.getRegionManager().regionCount() == 0)
+            return;//Dont render anything if there is nothing to render
 
         CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
-        VulkanCommandEncoder vkCommandEncoder = (VulkanCommandEncoder)((CommandEncoderAccessor)commandEncoder).nvidium$getCommandEncoderBackend();
+        VulkanCommandEncoder vkCommandEncoder = (VulkanCommandEncoder)((FrontendCommandEncoderAccessor)commandEncoder).nvidium$getCommandEncoderBackend();
+        VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
 
-        try (RenderPass renderPass = commandEncoder.createRenderPass(
-                        () -> "Nvidium Terrain",
-                        pass.getTarget().getColorTextureView(),
-                        Optional.empty(),
-                        pass.getTarget().getDepthTextureView(),
-                        OptionalDouble.empty()
-                )) {
-            VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
-            sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
-
-            if (prevRegionCount != 0) {
-                terrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, prevRegionCount, terrainCommandBuffer, terrainSampler);
-            }
-
-            regionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
+        ///////////////////////////////////////////////
+        ///         PrimaryTerrain/RegionRaster
+        ///////////////////////////////////////////////
+        sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        if (prevRegionCount != 0) {
+            terrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, prevRegionCount, terrainCommandBuffer, terrainSampler);
         }
+        regionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
+        device.endRendering(commandBuffer);
 
         // RegionRaster write mask on mesh & frag, SectionRaster consumes on task
         device.bufferBarrier(vkCommandEncoder.commandBuffer(),
@@ -504,18 +496,13 @@ public class RenderPipeline {
                 regionVisibility
         );
 
-        try (RenderPass renderPass = commandEncoder.createRenderPass(
-                        () -> "Nvidium Section Raster",
-                        pass.getTarget().getColorTextureView(),
-                        Optional.empty(),
-                        pass.getTarget().getDepthTextureView(),
-                        OptionalDouble.empty()
-                )) {
-            VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
-
-            sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
-            sectionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
-        }
+        /// ////////////////////////////////////////////
+        ///               SectionRaster
+        /// ////////////////////////////////////////////
+        device.beginRendering(commandBuffer, renderPass);
+        sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        sectionRasterizer.raster(commandEncoder, commandBuffer, visibleRegions);
+        device.endRendering(commandBuffer);
 
         // SectionRaster write on mesh & frag, CmdBufferBuilder will eat it
         device.bufferBarrier(vkCommandEncoder.commandBuffer(),
@@ -539,6 +526,9 @@ public class RenderPipeline {
             );
         }
 
+        /// ////////////////////////////////////////////
+        ///               CmdBufferBuilder
+        /// ////////////////////////////////////////////
         cmdBufferBuilder.dispatch(commandEncoder, vkCommandEncoder.commandBuffer(), visibleRegions);
         // CmdBufferBuilder write 3 indirect & sectionIndices
         device.bufferBarrier(vkCommandEncoder.commandBuffer(),
@@ -546,7 +536,7 @@ public class RenderPipeline {
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                sectionIndices
+                sectionIndices, terrainCommandBuffer, translucencyCommandBuffer, temporalCommandBuffer
         );
         device.bufferBarrier(vkCommandEncoder.commandBuffer(),
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -558,23 +548,16 @@ public class RenderPipeline {
 
         prevRegionCount = visibleRegions;
 
-        try (RenderPass renderPass = commandEncoder.createRenderPass(
-                        () -> "Nvidium Temporal Terrain",
-                        pass.getTarget().getColorTextureView(),
-                        Optional.empty(),
-                        pass.getTarget().getDepthTextureView(),
-                        OptionalDouble.empty()
-                )) {
-            VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
-            sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
-
-            if (Nvidium.config.enable_temporal_coherence) {
-                temporalRasterizer.raster(commandEncoder, commandBuffer, layout, pass, visibleRegions, temporalCommandBuffer, terrainSampler);
-            }
-
-            regionVisibilityTracking.computeVisibility(commandBuffer, visibleRegions);
+        /// ////////////////////////////////////////////
+        ///           Temporal/RegionVisibility
+        /// ////////////////////////////////////////////
+        device.beginRendering(commandBuffer, renderPass);
+        sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        if (Nvidium.config.enable_temporal_coherence) {
+            temporalRasterizer.raster(commandEncoder, commandBuffer, layout, pass, visibleRegions, temporalCommandBuffer, terrainSampler);
         }
-        regionVisibilityTracking.tickDownload(vkCommandEncoder.commandBuffer(), visibleRegions, regionVisibility, regionMap);
+
+        regionVisibilityTracking.computeVisibility(commandBuffer, visibleRegions);
     }
 
     void enqueueRegionSort(int regionId) {
@@ -592,21 +575,24 @@ public class RenderPipeline {
 
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
-    public void renderTranslucent(TerrainRenderPass pass, GpuSampler terrainSampler) {
+    public void renderTranslucent(TerrainRenderPass pass, FrontendRenderPass renderPass, GpuSampler terrainSampler, OitStage stage) {
         CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
-        VulkanCommandEncoder vkCommandEncoder = (VulkanCommandEncoder)((CommandEncoderAccessor)commandEncoder).nvidium$getCommandEncoderBackend();
+        VulkanCommandEncoder vkCommandEncoder = (VulkanCommandEncoder)((FrontendCommandEncoderAccessor)commandEncoder).nvidium$getCommandEncoderBackend();
+        VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
 
-        try (RenderPass renderPass = commandEncoder.createRenderPass(
-                        () -> "Nvidium Translucent Terrain",
-                        pass.getTarget().getColorTextureView(),
-                        Optional.empty(),
-                        pass.getTarget().getDepthTextureView(),
-                        OptionalDouble.empty()
-                )) {
-            VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
-            sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
-            translucencyTerrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, prevRegionCount, translucencyCommandBuffer, terrainSampler);
-        }
+        sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
+        translucencyTerrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, prevRegionCount, translucencyCommandBuffer, terrainSampler);
+    }
+
+    public void endFrame() {
+        if (visibleRegions == 0)
+            return;
+
+        CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
+        VulkanCommandEncoder vkCommandEncoder = (VulkanCommandEncoder)((FrontendCommandEncoderAccessor)commandEncoder).nvidium$getCommandEncoderBackend();
+        VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
+
+        regionVisibilityTracking.tickDownload(commandBuffer, visibleRegions, regionVisibility, regionMap);
 
         //Download statistics
         if (Nvidium.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()) {
@@ -618,9 +604,6 @@ public class RenderPipeline {
                 stats.quadCount = MemoryUtil.memGetInt(addr + 16);
                 stats.cullCount = MemoryUtil.memGetInt(addr + 20);
             });
-        }
-
-        if (Nvidium.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()) {
             // Clear stats for next pass
             vkCmdFillBuffer(device.getVkDevice().createCommandEncoder().commandBuffer(), statisticsBuffer.getHandle(),0, 6 * 4, 0);
         }
