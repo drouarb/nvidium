@@ -12,7 +12,11 @@ float getVertexAlphaCutoff(uint v) {
 
 vec4 sampleLight(vec2 uv) {
     //Its divided by 16 to match sodium/vanilla (it can never be 1 which is funny)
+    #ifdef OIT_ALPHA_ONLY
+    return vec4(1.0);
+    #else
     return vec4(texture(tex_light, uv).rgb, 1);
+    #endif
 }
 
 vec3 computeMultiplier(Vertex V) {

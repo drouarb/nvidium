@@ -9,16 +9,22 @@ import me.cortex.nvidium.mixin.minecraft.FrontendGpuDeviceAccessor;
 import me.cortex.nvidium.sodiumCompat.ShaderLoader;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
+import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
+import org.lwjgl.util.spvc.Spvc;
+import org.lwjgl.util.spvc.SpvcReflectedResource;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import static org.lwjgl.util.spvc.Spv.SpvDecorationBinding;
 import static org.lwjgl.vulkan.VK10.*;
 
 public class VkPipeline {
@@ -26,6 +32,12 @@ public class VkPipeline {
     private final long[] shaderModules;
     private final long pipelineLayout;
     private final int bindPoint;
+
+    private static final Map<String, Integer> bindingMap = Map.of(
+            "DepthBoundsSampler", 3,
+            "Coeff0", 4,
+            "Coeff1", 5
+    );
 
     private VkPipeline(long pipeline, long[] shaderModules, long pipelineLayout, int bindPoint) {
         this.pipeline = pipeline;
@@ -62,7 +74,7 @@ public class VkPipeline {
 
     public static class Builder {
         private final List<ShaderStage> sources = new ArrayList<>();
-        private ColorTargetState colorTargetState;
+        private ColorTargetState[] colorTargetStates;
         private VkPipelineLayout layout = null;
         private boolean representativeFragmentTest = false;
         private boolean depthTest = false;
@@ -89,7 +101,12 @@ public class VkPipeline {
         }
 
         public Builder withColorTargetState(ColorTargetState colorTargetState) {
-            this.colorTargetState = colorTargetState;
+            this.colorTargetStates = new ColorTargetState[]{colorTargetState};
+            return this;
+        }
+
+        public Builder withColorTargetStates(ColorTargetState[] colorTargetStates) {
+            this.colorTargetStates = colorTargetStates;
             return this;
         }
 
@@ -157,23 +174,25 @@ public class VkPipeline {
                         .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT)
                         .sampleShadingEnable(false);
 
-                VkPipelineColorBlendAttachmentState.Buffer colorBlendAttachment = VkPipelineColorBlendAttachmentState.calloc(1, stack);
-                VkPipelineColorBlendAttachmentState attachment = colorBlendAttachment.get(0)
-                        .colorWriteMask(VulkanConst.toVk(colorTargetState));
+                VkPipelineColorBlendAttachmentState.Buffer colorBlendAttachment = VkPipelineColorBlendAttachmentState.calloc(colorTargetStates.length, stack);
+                for (int i = 0; i < colorTargetStates.length; i++) {
+                    VkPipelineColorBlendAttachmentState attachment = colorBlendAttachment.get(i)
+                            .colorWriteMask(VulkanConst.toVk(colorTargetStates[i]));
 
-                colorTargetState.blendFunction().ifPresentOrElse(
-                        blend ->
-                                attachment
-                                        .blendEnable(true)
-                                        .colorBlendOp(VulkanConst.toVk(blend.color().op()))
-                                        .alphaBlendOp(VulkanConst.toVk(blend.alpha().op()))
-                                        .srcColorBlendFactor(VulkanConst.toVk(blend.color().sourceFactor()))
-                                        .dstColorBlendFactor(VulkanConst.toVk(blend.color().destFactor()))
-                                        .srcAlphaBlendFactor(VulkanConst.toVk(blend.alpha().sourceFactor()))
-                                        .dstAlphaBlendFactor(VulkanConst.toVk(blend.alpha().destFactor())),
-                        () -> attachment
-                                .blendEnable(false)
-                );
+                    colorTargetStates[i].blendFunction().ifPresentOrElse(
+                            blend ->
+                                    attachment
+                                            .blendEnable(true)
+                                            .colorBlendOp(VulkanConst.toVk(blend.color().op()))
+                                            .alphaBlendOp(VulkanConst.toVk(blend.alpha().op()))
+                                            .srcColorBlendFactor(VulkanConst.toVk(blend.color().sourceFactor()))
+                                            .dstColorBlendFactor(VulkanConst.toVk(blend.color().destFactor()))
+                                            .srcAlphaBlendFactor(VulkanConst.toVk(blend.alpha().sourceFactor()))
+                                            .dstAlphaBlendFactor(VulkanConst.toVk(blend.alpha().destFactor())),
+                            () -> attachment
+                                    .blendEnable(false)
+                    );
+                }
 
 
                 VkPipelineColorBlendStateCreateInfo colorBlendState = VkPipelineColorBlendStateCreateInfo.calloc(stack)
@@ -194,9 +213,14 @@ public class VkPipeline {
                         .depthAttachmentFormat(VK_FORMAT_D32_SFLOAT)
                         .stencilAttachmentFormat(VK_FORMAT_UNDEFINED);
 
-                if (colorTargetState != null) {
-                    renderingInfo
-                            .pColorAttachmentFormats(stack.ints(VulkanConst.toVk(colorTargetState.format())));
+                if (colorTargetStates.length > 0) {
+                    IntBuffer colorFormats = stack.mallocInt(colorTargetStates.length);
+                    for (int i = 0; i < colorTargetStates.length; i++) {
+                        colorFormats.put(i, VulkanConst.toVk(colorTargetStates[i].format()));
+                    }
+
+                    renderingInfo.pColorAttachmentFormats(colorFormats);
+                    renderingInfo.colorAttachmentCount(colorTargetStates.length);
                 } else {
                     renderingInfo.colorAttachmentCount(0);
                 }
@@ -254,15 +278,15 @@ public class VkPipeline {
                 compiler.close();
 
                 VkPipelineShaderStageCreateInfo stage = VkPipelineShaderStageCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .stage(VK_SHADER_STAGE_COMPUTE_BIT)
-                                .module(shaderModules[0])
-                                .pName(stack.UTF8("main"));
+                        .sType$Default()
+                        .stage(VK_SHADER_STAGE_COMPUTE_BIT)
+                        .module(shaderModules[0])
+                        .pName(stack.UTF8("main"));
 
                 VkComputePipelineCreateInfo.Buffer pipelineInfo = VkComputePipelineCreateInfo.calloc(1, stack)
-                                .sType$Default()
-                                .stage(stage)
-                                .layout(layout.layout());
+                        .sType$Default()
+                        .stage(stage)
+                        .layout(layout.layout());
 
                 LongBuffer pPipeline = stack.mallocLong(1);
 
@@ -305,6 +329,7 @@ public class VkPipeline {
     }
 
     private static class GlslCompiler {
+        long spvcContext;
         private final long shaderCompiler = Shaderc.shaderc_compiler_initialize();
         private final long shaderOptions = Shaderc.shaderc_compile_options_initialize();
 
@@ -317,6 +342,17 @@ public class VkPipeline {
             Shaderc.shaderc_compile_options_set_target_env(shaderOptions, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_2);
             Shaderc.shaderc_compile_options_set_generate_debug_info(shaderOptions);
             Shaderc.shaderc_compile_options_set_optimization_level(shaderOptions, Shaderc.shaderc_optimization_level_performance);
+            Shaderc.shaderc_compile_options_set_auto_bind_uniforms(shaderOptions, true);
+
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                PointerBuffer ptr = stack.mallocPointer(1);
+
+                if (Spvc.spvc_context_create(ptr) != Spvc.SPVC_SUCCESS) {
+                    throw new IllegalStateException("Failed to initialize Spvc");
+                }
+
+                spvcContext = ptr.get(0);
+            }
         }
 
         public ByteBuffer compileGlsl(MemoryStack stack, ShaderStage stage) {
@@ -352,23 +388,61 @@ public class VkPipeline {
 
             Shaderc.shaderc_result_release(result);
 
-            /*
-            try { // TODO REMOVE IT
-                ByteBuffer dump = spirv.duplicate();
-                byte[] bytes = new byte[dump.remaining()];
-                dump.get(bytes);
-                System.out.println("DUMPING " + stage.path.toDebugFileName());
-                Files.write(Path.of(stage.path.toDebugFileName() + ".spv"), bytes);
-            } catch (Exception e) {
-                System.out.println("FAILED TO DUMP " + stage.path + e);
-            } */
+            injectBindings(spirv.asIntBuffer());
 
             return spirv;
+        }
+
+        private void injectBindings(IntBuffer spirv) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                PointerBuffer ptr = stack.mallocPointer(1);
+
+                int result = Spvc.spvc_context_parse_spirv(spvcContext, spirv, spirv.remaining(), ptr);
+                if (result != Spvc.SPVC_SUCCESS)
+                    throw new IllegalStateException(Spvc.spvc_context_get_last_error_string(spvcContext));
+
+                long ir = ptr.get(0);
+                result = Spvc.spvc_context_create_compiler(spvcContext, Spvc.SPVC_BACKEND_NONE, ir,
+                        Spvc.SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, ptr);
+                if (result != Spvc.SPVC_SUCCESS)
+                    throw new IllegalStateException(Spvc.spvc_context_get_last_error_string(spvcContext));
+
+                long compiler = ptr.get(0);
+                result = Spvc.spvc_compiler_create_shader_resources(compiler, ptr);
+                if (result != Spvc.SPVC_SUCCESS)
+                    throw new IllegalStateException(Spvc.spvc_context_get_last_error_string(spvcContext));
+
+                long resources = ptr.get(0);
+                PointerBuffer count = stack.mallocPointer(1);
+                IntBuffer offset = stack.mallocInt(1);
+
+                result = Spvc.spvc_resources_get_resource_list_for_type(
+                        resources, Spvc.SPVC_RESOURCE_TYPE_SAMPLED_IMAGE, ptr, count);
+                if (result != Spvc.SPVC_SUCCESS)
+                    throw new IllegalStateException(Spvc.spvc_context_get_last_error_string(spvcContext));
+
+                SpvcReflectedResource.Buffer samplers = SpvcReflectedResource.create(
+                        ptr.get(0), (int) count.get(0));
+
+                for (var resource : samplers) {
+                    var bindPoint = bindingMap.get(resource.nameString());
+                    if (bindPoint != null) {
+                        if (Spvc.spvc_compiler_get_binary_offset_for_decoration(compiler, resource.id(),
+                                SpvDecorationBinding, offset)) {
+                            //System.out.println("Patching sampler " + resource.nameString() + " to " + bindPoint);
+                            spirv.put(offset.get(0), bindPoint);
+                        }
+                    }
+                }
+
+                Spvc.spvc_context_release_allocations(spvcContext);
+            }
         }
 
         public void close() {
             Shaderc.shaderc_compile_options_release(this.shaderOptions);
             Shaderc.shaderc_compiler_release(this.shaderCompiler);
+            Spvc.spvc_context_destroy(spvcContext);
         }
     }
 

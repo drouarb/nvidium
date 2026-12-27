@@ -63,7 +63,8 @@ public class RenderPipeline {
 
     private static final int SCENE_SIZE = (int) alignUp(
                     4*4*4 +  // mat4     MVP
-                    4*4*4 + // mat4      MVPInv (Optional)
+                    4*4*4 + // mat4      MVPInv (Optional, for FOG)
+                    4*4*4 + // mat4      ProjMat Vanilla OIT NEED IT
                     4*4 +   // ivec4     chunkPosition
                     4*4 +   // vec4      subchunkOffset
                     8 +     // uint16_t  *regionIndicies
@@ -381,6 +382,8 @@ public class RenderPipeline {
                         .getToAddress(addr);
                 addr += 4 * 4 * 4;
             }
+            crm.projection().getToAddress(addr);
+            addr += 4 * 4 * 4;
             new Vector4i(chunkPos.x, chunkPos.y, chunkPos.z, 0).getToAddress(addr);//Chunk the camera is in
             addr += 16;
             new Vector4f(delta, 0).getToAddress(addr);//Subchunk offset (note, delta is already negated)
@@ -581,7 +584,7 @@ public class RenderPipeline {
         VkCommandBuffer commandBuffer = vkCommandEncoder.commandBuffer();
 
         sceneUniform.bind(commandBuffer, layout, SCENE_SIZE, VK_PIPELINE_BIND_POINT_GRAPHICS);
-        translucencyTerrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, prevRegionCount, translucencyCommandBuffer, terrainSampler);
+        translucencyTerrainRasterizer.raster(commandEncoder, commandBuffer, layout, pass, renderPass, prevRegionCount, translucencyCommandBuffer, terrainSampler, stage);
     }
 
     public void endFrame() {

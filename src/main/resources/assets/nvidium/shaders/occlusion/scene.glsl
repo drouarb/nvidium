@@ -16,6 +16,9 @@ struct Vertex {
 #define Vertex uvec4
 #endif
 
+// prevent minecraft from loading it's ProjMat binding
+#define MINECRAFT_PROJECTION_GLSL
+
 // this is cause in the section rasterizer you get less cache misses thus higher throughput
 struct Section {
     ivec4 header;
@@ -116,6 +119,7 @@ layout(std140, binding=0, set=0) uniform SceneData {
     #ifdef RENDER_FOG
     mat4 MVPInv;
     #endif
+    mat4 ProjMat;
     ivec4 chunkPosition;
     vec4 subchunkOffset;
 
